@@ -1,0 +1,293 @@
+diff --git a/app/src/Command/CheckMonitorsCommand.php b/app/src/Command/CheckMonitorsCommand.php
+index e3cd601..60665da 100644
+--- a/app/src/Command/CheckMonitorsCommand.php
++++ b/app/src/Command/CheckMonitorsCommand.php
+@@ -26,12 +26,6 @@ final class CheckMonitorsCommand extends Command
+         $monitors = $this->monitorRepository->findEnabledForCheck();
+ 
+         foreach ($monitors as $monitor) {
+-            $user = $monitor->getUser();
+-
+-            if ($user->isBlocked() && null === $user->getDeletedAt()) {
+-                continue;
+-            }
+-
+             $this->monitorChecker->check($monitor);
+         }
+ 
+diff --git a/app/src/Repository/MonitorRepository.php b/app/src/Repository/MonitorRepository.php
+index 70e2dc0..92dc9ba 100644
+--- a/app/src/Repository/MonitorRepository.php
++++ b/app/src/Repository/MonitorRepository.php
+@@ -67,8 +67,11 @@ class MonitorRepository extends ServiceEntityRepository
+     {
+         /** @var list<Monitor> $result */
+         $result = $this->createQueryBuilder('m')
++            ->innerJoin('m.user', 'u')
+             ->andWhere('m.enabled = true')
+             ->andWhere('m.deletedAt IS NULL')
++            ->andWhere('u.blocked = false')
++            ->andWhere('u.deletedAt IS NULL')
+             ->orderBy('m.id', 'ASC')
+             ->getQuery()
+             ->getResult()
+diff --git a/app/src/Service/MonitorRemover.php b/app/src/Service/MonitorRemover.php
+index b06818d..6ba70fe 100644
+--- a/app/src/Service/MonitorRemover.php
++++ b/app/src/Service/MonitorRemover.php
+@@ -29,10 +29,6 @@ final class MonitorRemover
+ 
+     public function removeAllForUser(User $user): void
+     {
+-        if (null !== $user->getDeletedAt()) {
+-            return;
+-        }
+-
+         foreach ($this->monitorRepository->findAllForUserIncludingDeleted($user) as $monitor) {
+             $this->remove($monitor);
+         }
+diff --git a/app/src/Service/NotificationSettingRemover.php b/app/src/Service/NotificationSettingRemover.php
+new file mode 100644
+index 0000000..1c1fe71
+--- /dev/null
++++ b/app/src/Service/NotificationSettingRemover.php
+@@ -0,0 +1,30 @@
++<?php
++
++declare(strict_types=1);
++
++namespace App\Service;
++
++use App\Entity\User;
++use App\Repository\NotificationSettingRepository;
++use Doctrine\ORM\EntityManagerInterface;
++
++final class NotificationSettingRemover
++{
++    public function __construct(
++        private readonly EntityManagerInterface $entityManager,
++        private readonly NotificationSettingRepository $notificationSettingRepository,
++    ) {
++    }
++
++    public function removeForUser(User $user): void
++    {
++        $setting = $this->notificationSettingRepository->findForUser($user);
++
++        if (null === $setting) {
++            return;
++        }
++
++        $this->entityManager->remove($setting);
++        $this->entityManager->flush();
++    }
++}
+diff --git a/app/src/Service/StatusPageSubscriptionRemover.php b/app/src/Service/StatusPageSubscriptionRemover.php
+new file mode 100644
+index 0000000..0238072
+--- /dev/null
++++ b/app/src/Service/StatusPageSubscriptionRemover.php
+@@ -0,0 +1,34 @@
++<?php
++
++declare(strict_types=1);
++
++namespace App\Service;
++
++use App\Entity\StatusPageSubscription;
++use App\Entity\User;
++use App\Repository\StatusPageSubscriptionRepository;
++use Doctrine\ORM\EntityManagerInterface;
++
++final class StatusPageSubscriptionRemover
++{
++    public function __construct(
++        private readonly EntityManagerInterface $entityManager,
++        private readonly StatusPageSubscriptionRepository $statusPageSubscriptionRepository,
++    ) {
++    }
++
++    public function removeAllForUser(User $user): void
++    {
++        $subscriptions = $this->statusPageSubscriptionRepository->findBy(['user' => $user]);
++
++        foreach ($subscriptions as $subscription) {
++            if (!$subscription instanceof StatusPageSubscription) {
++                continue;
++            }
++
++            $this->entityManager->remove($subscription);
++        }
++
++        $this->entityManager->flush();
++    }
++}
+diff --git a/app/src/Service/UserManager.php b/app/src/Service/UserManager.php
+index ea6ca90..0f0e585 100644
+--- a/app/src/Service/UserManager.php
++++ b/app/src/Service/UserManager.php
+@@ -16,6 +16,8 @@ final class UserManager
+         private readonly UserPasswordHasherInterface $passwordHasher,
+         private readonly MonitorRemover $monitorRemover,
+         private readonly MonitorSummaryCache $summaryCache,
++        private readonly NotificationSettingRemover $notificationSettingRemover,
++        private readonly StatusPageSubscriptionRemover $statusPageSubscriptionRemover,
+     ) {
+     }
+ 
+@@ -33,12 +35,14 @@ final class UserManager
+ 
+     public function remove(User $user): void
+     {
++        $this->monitorRemover->removeAllForUser($user);
++        $this->notificationSettingRemover->removeForUser($user);
++        $this->statusPageSubscriptionRemover->removeAllForUser($user);
++
+         $user->setEmail(\sprintf('deleted-%s@example.invalid', $user->getUuid()));
+         $user->block();
+         $user->markDeleted(new \DateTimeImmutable());
+ 
+-        $this->monitorRemover->removeAllForUser($user);
+-
+         $this->entityManager->flush();
+         $this->summaryCache->invalidate($user);
+     }
+diff --git a/app/src/Service/WebhookRemover.php b/app/src/Service/WebhookRemover.php
+new file mode 100644
+index 0000000..782cc77
+--- /dev/null
++++ b/app/src/Service/WebhookRemover.php
+@@ -0,0 +1,34 @@
++<?php
++
++declare(strict_types=1);
++
++namespace App\Service;
++
++use App\Entity\User;
++use App\Entity\Webhook;
++use App\Repository\WebhookRepository;
++use Doctrine\ORM\EntityManagerInterface;
++
++final class WebhookRemover
++{
++    public function __construct(
++        private readonly EntityManagerInterface $entityManager,
++        private readonly WebhookRepository $webhookRepository,
++    ) {
++    }
++
++    public function removeAllForUser(User $user): void
++    {
++        $webhooks = $this->webhookRepository->findBy(['user' => $user]);
++
++        foreach ($webhooks as $webhook) {
++            if (!$webhook instanceof Webhook) {
++                continue;
++            }
++
++            $this->entityManager->remove($webhook);
++        }
++
++        $this->entityManager->flush();
++    }
++}
+diff --git a/app/tests/Functional/UserDeletionTest.php b/app/tests/Functional/UserDeletionTest.php
+index a6ed5db..ed3c49e 100644
+--- a/app/tests/Functional/UserDeletionTest.php
++++ b/app/tests/Functional/UserDeletionTest.php
+@@ -5,6 +5,7 @@ declare(strict_types=1);
+ namespace App\Tests\Functional;
+ 
+ use App\Entity\Monitor;
++use App\Entity\NotificationSetting;
+ use App\Entity\Payment;
+ use App\Entity\StatusPageSubscription;
+ use App\Entity\User;
+@@ -15,7 +16,7 @@ use Symfony\Bundle\FrameworkBundle\Test\KernelTestCase;
+ 
+ final class UserDeletionTest extends KernelTestCase
+ {
+-    public function testDeletionBlocksUserAndKeepsMonitorHistory(): void
++    public function testDeletionRemovesEverythingThatStaysLive(): void
+     {
+         self::bootKernel();
+ 
+@@ -46,7 +47,76 @@ final class UserDeletionTest extends KernelTestCase
+         self::assertNotNull($deletedUser->getDeletedAt());
+         self::assertSame(\sprintf('deleted-%s@example.invalid', $deletedUser->getUuid()), $deletedUser->getEmail());
+ 
+-        self::assertCount(1, $entityManager->getRepository(Monitor::class)->findAll());
++        self::assertSame([], $entityManager->getRepository(Monitor::class)->findAll());
++        self::assertSame([], $entityManager->getRepository(NotificationSetting::class)->findAll());
++        self::assertSame([], $entityManager->getRepository(StatusPageSubscription::class)->findAll());
++        self::assertSame([], $entityManager->getRepository(Webhook::class)->findAll());
++
+         self::assertCount(1, $entityManager->getRepository(Payment::class)->findAll());
+     }
++
++    public function testDeletionIsIdempotent(): void
++    {
++        self::bootKernel();
++
++        $container = self::getContainer();
++        $userManager = $container->get(UserManager::class);
++        $entityManager = $container->get(EntityManagerInterface::class);
++        self::assertInstanceOf(UserManager::class, $userManager);
++        self::assertInstanceOf(EntityManagerInterface::class, $entityManager);
++
++        $user = $userManager->create('user@example.com', 'password');
++
++        $userManager->remove($user);
++        $userManager->remove($user);
++
++        $entityManager->clear();
++
++        self::assertSame([], $entityManager->getRepository(Monitor::class)->findAll());
++        self::assertSame([], $entityManager->getRepository(NotificationSetting::class)->findAll());
++    }
++
++    public function testBlockedUserMonitorsAreNotChecked(): void
++    {
++        self::bootKernel();
++
++        $container = self::getContainer();
++        $userManager = $container->get(UserManager::class);
++        $entityManager = $container->get(EntityManagerInterface::class);
++        self::assertInstanceOf(UserManager::class, $userManager);
++        self::assertInstanceOf(EntityManagerInterface::class, $entityManager);
++
++        $user = $userManager->create('user@example.com', 'password');
++
++        $monitor = new Monitor('Site', 'https://example.com');
++        $monitor->setUser($user);
++        $entityManager->persist($monitor);
++        $entityManager->flush();
++
++        $user->block();
++        $entityManager->flush();
++
++        self::assertSame([], $entityManager->getRepository(Monitor::class)->findEnabledForCheck());
++    }
++
++    public function testDisabledMonitorsAreNotChecked(): void
++    {
++        self::bootKernel();
++
++        $container = self::getContainer();
++        $userManager = $container->get(UserManager::class);
++        $entityManager = $container->get(EntityManagerInterface::class);
++        self::assertInstanceOf(UserManager::class, $userManager);
++        self::assertInstanceOf(EntityManagerInterface::class, $entityManager);
++
++        $user = $userManager->create('user@example.com', 'password');
++
++        $monitor = new Monitor('Site', 'https://example.com');
++        $monitor->setUser($user);
++        $monitor->setEnabled(false);
++        $entityManager->persist($monitor);
++        $entityManager->flush();
++
++        self::assertSame([], $entityManager->getRepository(Monitor::class)->findEnabledForCheck());
++    }
+ }

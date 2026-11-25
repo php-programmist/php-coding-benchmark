@@ -1,0 +1,41 @@
+FROM composer:2 AS composer
+
+FROM php:8.4-cli-alpine
+
+RUN apk add --no-cache \
+        bash \
+        git \
+        unzip \
+        icu-dev \
+        postgresql-dev \
+        libzip-dev \
+        oniguruma-dev \
+        patch \
+        python3 \
+        coreutils \
+        findutils \
+        grep \
+        sed \
+        ripgrep \
+        fd \
+        nodejs \
+        npm \
+    && docker-php-ext-install -j"$(nproc)" pdo_pgsql intl opcache pcntl zip
+
+COPY --from=composer /usr/bin/composer /usr/bin/composer
+
+RUN npm install -g @earendil-works/pi-coding-agent@1.6.0
+
+COPY docker/agent-entrypoint.sh /usr/local/bin/agent-entrypoint
+RUN chmod +x /usr/local/bin/agent-entrypoint
+
+RUN git config --system --add safe.directory /app
+
+ENV COMPOSER_ALLOW_SUPERUSER=1 \
+    COMPOSER_MAX_PARALLEL_HTTP=4 \
+    HOME=/tmp/home \
+    PI_CODING_AGENT_DIR=/tmp/pi-agent
+
+WORKDIR /app
+
+ENTRYPOINT ["/usr/local/bin/agent-entrypoint"]

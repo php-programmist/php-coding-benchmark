@@ -1,0 +1,274 @@
+diff --git a/app/src/Dto/CheckStats.php b/app/src/Dto/CheckStats.php
+index 34485cc..3d53c33 100644
+--- a/app/src/Dto/CheckStats.php
++++ b/app/src/Dto/CheckStats.php
+@@ -4,8 +4,10 @@ declare(strict_types=1);
+ 
+ namespace App\Dto;
+ 
++use App\Model\Checker\LocationResult;
+ use App\Model\Checker\MonitorResponseLocation;
+ use App\Model\Enum\IncidentType;
++use App\Model\Enum\LocationSyntheticErrorEnum;
+ 
+ final readonly class CheckStats
+ {
+@@ -13,12 +15,16 @@ final readonly class CheckStats
+      * @param list<MonitorResponseLocation>                                                       $successLocations
+      * @param list<array{location: MonitorResponseLocation, type: IncidentType, message: string}> $failedLocations
+      * @param list<int>                                                                           $responseTimes
++     * @param list<LocationSyntheticErrorEnum>                                                    $syntheticErrors
++     * @param list<LocationResult>                                                                $lastResults
+      */
+     public function __construct(
+         public array $successLocations,
+         public array $failedLocations,
+         public array $responseTimes,
+         public int $syntheticCount,
++        public array $syntheticErrors,
++        public array $lastResults,
+         public int $trustedLocationsCount,
+         public int $expectedLocationsCount,
+         public bool $hasIncompleteCheck,
+diff --git a/app/src/Model/Checker/MonitorCheckState.php b/app/src/Model/Checker/MonitorCheckState.php
+index a5316b6..f6bf476 100644
+--- a/app/src/Model/Checker/MonitorCheckState.php
++++ b/app/src/Model/Checker/MonitorCheckState.php
+@@ -32,6 +32,11 @@ final class MonitorCheckState
+         return $this->threshold;
+     }
+ 
++    public function getMaxAllowedThreshold(): int
++    {
++        return max(1, $this->configuredLocationsCount);
++    }
++
+     public function setThreshold(int $threshold): self
+     {
+         $this->threshold = $threshold;
+diff --git a/app/src/Model/Checker/ResponseCodeChecker.php b/app/src/Model/Checker/ResponseCodeChecker.php
+index aed47f7..11a4157 100644
+--- a/app/src/Model/Checker/ResponseCodeChecker.php
++++ b/app/src/Model/Checker/ResponseCodeChecker.php
+@@ -42,12 +42,22 @@ final class ResponseCodeChecker
+ 
+         $stats = $this->collectCheckStats($monitor, $message);
+ 
++        if ($stats->syntheticCount === \count($message->locations)) {
++            $this->handleAllSynthetic($monitor);
++
++            return;
++        }
++
++        $this->applyStatsToMonitor($monitor, $stats);
++
+         $openState = $this->resolveOpenIncidents($monitor);
+         $this->handleUnknownIncidentsClosingIfRecovered($stats, $openState);
+ 
+         $threshold = $this->decideThreshold($monitor, $message);
+-        $monitor->setOk(\count($stats->failedLocations) < $threshold);
+-        $this->handleIncidentsOpenOrClose($monitor, $message, $stats, $openState, $threshold);
++        $shouldOpenIncident = $this->computeShouldOpenIncident($stats, $threshold);
++        $this->handleIncidentsOpenOrClose($monitor, $message, $stats, $openState, $shouldOpenIncident);
++
++        $monitor->setOk(!$shouldOpenIncident);
+ 
+         $this->updateMonitorTimestampsAndLastState($monitor, $stats);
+     }
+@@ -63,16 +73,19 @@ final class ResponseCodeChecker
+         $failedLocations = [];
+         $responseTimes = [];
+         $syntheticCount = 0;
++        $syntheticErrors = [];
+         $lastResults = [];
+ 
+         foreach ($message->locations as $location) {
+-            $isSynthetic = $this->isSyntheticErrorMessage($location->errorMessage);
++            $syntheticError = $this->resolveSyntheticError($location->errorMessage);
++            $isSynthetic = null !== $syntheticError;
+             [$type, $statusMessage] = $location->code > 0
+                 ? [IncidentType::Http, $this->getMessageByHttpCode($location->code)]
+                 : $this->getTypeAndMessageFromErrorMessage($location->errorMessage);
+ 
+-            if ($isSynthetic) {
++            if (null !== $syntheticError) {
+                 ++$syntheticCount;
++                $syntheticErrors[] = $syntheticError;
+             }
+ 
+             $lastResults[] = new LocationResult(
+@@ -103,20 +116,18 @@ final class ResponseCodeChecker
+         $trustedLocationsCount = \count($successLocations) + \count($failedLocations);
+         $hasIncompleteCheck = $trustedLocationsCount < $expectedLocationsCount;
+ 
+-        $monitor
+-            ->setFailLocationsCount(\count($failedLocations))
+-            ->setTotalLocationsCount($trustedLocationsCount)
+-            ->setLastResults($lastResults)
+-            ->setIncompleteResult($syntheticCount > 0)
+-        ;
+-
+         $primaryLocation = $failedLocations[0]['location']
+             ?? $successLocations[0]
+             ?? $this->requireFirstLocation($message);
+ 
+-        [$primaryType, $primaryMessage] = $primaryLocation->code > 0
+-            ? [IncidentType::Http, $this->getMessageByHttpCode($primaryLocation->code)]
+-            : $this->getTypeAndMessageFromErrorMessage($primaryLocation->errorMessage);
++        if ($syntheticCount === \count($message->locations)) {
++            $primaryType = IncidentType::Other;
++            $primaryMessage = '';
++        } else {
++            [$primaryType, $primaryMessage] = $primaryLocation->code > 0
++                ? [IncidentType::Http, $this->getMessageByHttpCode($primaryLocation->code)]
++                : $this->getTypeAndMessageFromErrorMessage($primaryLocation->errorMessage);
++        }
+ 
+         $isSuccessCode = 0 !== $trustedLocationsCount && [] === $failedLocations;
+ 
+@@ -125,6 +136,8 @@ final class ResponseCodeChecker
+             $failedLocations,
+             $responseTimes,
+             $syntheticCount,
++            $syntheticErrors,
++            $lastResults,
+             $trustedLocationsCount,
+             $expectedLocationsCount,
+             $hasIncompleteCheck,
+@@ -140,6 +153,28 @@ final class ResponseCodeChecker
+         return $message->locations[0] ?? throw new \LogicException('locations must not be empty');
+     }
+ 
++    private function applyStatsToMonitor(MonitorCheckState $monitor, CheckStats $stats): void
++    {
++        $monitor
++            ->setFailLocationsCount(\count($stats->failedLocations))
++            ->setTotalLocationsCount($stats->trustedLocationsCount)
++            ->setLastResults($stats->lastResults)
++            ->setIncompleteResult($stats->syntheticCount > 0)
++        ;
++    }
++
++    private function computeShouldOpenIncident(CheckStats $stats, int $threshold): bool
++    {
++        $effectiveThreshold = max(1, $threshold - $stats->syntheticCount);
++
++        return \count($stats->failedLocations) - $stats->syntheticCount >= $threshold;
++    }
++
++    private function handleAllSynthetic(MonitorCheckState $monitor): void
++    {
++        $monitor->setNextCheck($this->clock->now()->modify(\sprintf('+%d minutes', $monitor->getCheckIntervalMinutes())));
++    }
++
+     private function resolveOpenIncidents(MonitorCheckState $monitor): OpenIncidentsState
+     {
+         $unknownOpenIncidents = [];
+@@ -166,7 +201,15 @@ final class ResponseCodeChecker
+ 
+     private function decideThreshold(MonitorCheckState $monitor, MonitorGeoResponseMessage $message): int
+     {
+-        return $monitor->getThreshold();
++        $threshold = $monitor->getThreshold();
++        $maxAllowed = $monitor->getMaxAllowedThreshold();
++
++        if ($monitor->getConfiguredLocationsCount() > 0 && $threshold > $maxAllowed) {
++            $monitor->setThreshold($maxAllowed);
++            $threshold = $maxAllowed;
++        }
++
++        return min($threshold, \count($message->locations));
+     }
+ 
+     private function handleIncidentsOpenOrClose(
+@@ -174,51 +217,13 @@ final class ResponseCodeChecker
+         MonitorGeoResponseMessage $message,
+         CheckStats $stats,
+         OpenIncidentsState $openState,
+-        int $threshold,
++        bool $shouldOpenIncident,
+     ): void {
+         $openIncidents = $openState->regularOpenIncidents;
+         $hasOpen = [] !== $openIncidents;
+-        $shouldOpenIncident = false;
+-
+-        if (0 === $stats->trustedLocationsCount) {
+-            if ([] === $openState->unknownOpenIncidents) {
+-                $this->incidentManager->openIncident($monitor, new IncidentOpenRequest(
+-                    response: $stats->primaryLocation,
+-                    type: IncidentType::Other,
+-                    message: 'monitor_status_unknown',
+-                    locations: $this->buildIncidentLocations($message),
+-                    incompleteFail: true,
+-                    unknownResult: true,
+-                    totalLocationsCount: $stats->trustedLocationsCount,
+-                    failLocationsCount: \count($stats->failedLocations),
+-                ));
+-            }
+ 
+-            return;
+-        }
+-
+-        $incompleteFail = false;
+-        $incompleteSuccess = false;
+-
+-        if ($stats->hasIncompleteCheck) {
+-            $thresholdRatio = $stats->expectedLocationsCount > 0
+-                ? $threshold / $stats->expectedLocationsCount
+-                : 1;
+-            $failedRatio = \count($stats->failedLocations) / max(1, $stats->trustedLocationsCount);
+-            $shouldOpenIncident = $failedRatio >= $thresholdRatio;
+-            $incompleteFail = $shouldOpenIncident;
+-            $incompleteSuccess = !$shouldOpenIncident;
+-        } else {
+-            $shouldOpenIncident = \count($stats->failedLocations) >= $threshold;
+-        }
+-
+-        $reliableCount = \count($stats->successLocations) + \count(
+-            array_filter($stats->failedLocations, static fn (array $failed): bool => $failed['location']->code > 0)
+-        );
+-
+-        if (0 === $reliableCount) {
+-            return;
+-        }
++        $incompleteFail = $stats->hasIncompleteCheck && $shouldOpenIncident;
++        $incompleteSuccess = $stats->hasIncompleteCheck && !$shouldOpenIncident;
+ 
+         if ($shouldOpenIncident) {
+             if (!$hasOpen) {
+@@ -270,6 +275,10 @@ final class ResponseCodeChecker
+      */
+     private function getTypeAndMessageFromErrorMessage(string $text): array
+     {
++        if (null !== $this->resolveSyntheticError($text)) {
++            return [IncidentType::Other, $text];
++        }
++
+         $rules = [
+             ['no such host', IncidentType::Dns, 'DNS error'],
+             ['dial tcp', IncidentType::Connection, 'Connection error'],
+@@ -294,9 +303,13 @@ final class ResponseCodeChecker
+         return [IncidentType::Other, $text];
+     }
+ 
+-    private function isSyntheticErrorMessage(string $message): bool
++    private function resolveSyntheticError(string $message): ?LocationSyntheticErrorEnum
+     {
+-        return '' !== $message && null !== LocationSyntheticErrorEnum::tryFrom($message);
++        if ('' === $message) {
++            return null;
++        }
++
++        return LocationSyntheticErrorEnum::tryFrom($message);
+     }
+ 
+     private function resolveLocationStatus(MonitorResponseLocation $location, bool $isSynthetic): string
+@@ -316,7 +329,7 @@ final class ResponseCodeChecker
+         $items = [];
+ 
+         foreach ($message->locations as $location) {
+-            $isSynthetic = $this->isSyntheticErrorMessage($location->errorMessage);
++            $isSynthetic = null !== $this->resolveSyntheticError($location->errorMessage);
+             [, $statusMessage] = $location->code > 0
+                 ? [IncidentType::Http, $this->getMessageByHttpCode($location->code)]
+                 : $this->getTypeAndMessageFromErrorMessage($location->errorMessage);

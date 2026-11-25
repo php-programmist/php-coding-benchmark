@@ -1,0 +1,37 @@
+name: php-coding-benchmark
+
+services:
+  php:
+    build:
+      context: .
+      dockerfile: docker/Dockerfile
+    working_dir: /app
+    volumes:
+      - ./app:/app
+    environment:
+      APP_ENV: dev
+      DATABASE_URL: postgresql://benchmark:benchmark@postgres:5432/benchmark?serverVersion=15&charset=utf8
+    depends_on:
+      postgres:
+        condition: service_healthy
+    tty: true
+    stdin_open: true
+
+  postgres:
+    image: postgres:15
+    environment:
+      POSTGRES_DB: benchmark
+      POSTGRES_USER: benchmark
+      POSTGRES_PASSWORD: benchmark
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U benchmark -d benchmark"]
+      interval: 3s
+      timeout: 3s
+      retries: 20
+    ports:
+      - "5436:5432"
+    volumes:
+      - postgres-data:/var/lib/postgresql/data
+
+volumes:
+  postgres-data:

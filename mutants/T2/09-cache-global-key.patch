@@ -1,0 +1,1065 @@
+diff --git a/app/migrations/Version20261114120000.php b/app/migrations/Version20261114120000.php
+new file mode 100644
+index 0000000..c960664
+--- /dev/null
++++ b/app/migrations/Version20261114120000.php
+@@ -0,0 +1,27 @@
++<?php
++
++declare(strict_types=1);
++
++namespace DoctrineMigrations;
++
++use Doctrine\DBAL\Schema\Schema;
++use Doctrine\Migrations\AbstractMigration;
++
++final class Version20261114120000 extends AbstractMigration
++{
++    public function getDescription(): string
++    {
++        return 'Soft delete for monitors';
++    }
++
++    public function up(Schema $schema): void
++    {
++        $this->addSql('ALTER TABLE monitor ADD deleted_at TIMESTAMP(0) WITHOUT TIME ZONE DEFAULT NULL');
++        $this->addSql('COMMENT ON COLUMN monitor.deleted_at IS \'(DC2Type:datetime_immutable)\'');
++    }
++
++    public function down(Schema $schema): void
++    {
++        $this->addSql('ALTER TABLE monitor DROP deleted_at');
++    }
++}
+diff --git a/app/src/ApiPlatform/Extension/UserScopeExtension.php b/app/src/ApiPlatform/Extension/UserScopeExtension.php
+index 537f57c..5f46f19 100644
+--- a/app/src/ApiPlatform/Extension/UserScopeExtension.php
++++ b/app/src/ApiPlatform/Extension/UserScopeExtension.php
+@@ -8,8 +8,9 @@ use ApiPlatform\Doctrine\Orm\Extension\QueryCollectionExtensionInterface;
+ use ApiPlatform\Doctrine\Orm\Extension\QueryItemExtensionInterface;
+ use ApiPlatform\Doctrine\Orm\Util\QueryNameGeneratorInterface;
+ use ApiPlatform\Metadata\Operation;
+-use App\Entity\Incident;
++use App\Entity\Monitor;
+ use App\Entity\User;
++use App\Entity\UserOwnedInterface;
+ use Doctrine\ORM\QueryBuilder;
+ use Symfony\Bundle\SecurityBundle\Security;
+ 
+@@ -32,7 +33,7 @@ final class UserScopeExtension implements QueryCollectionExtensionInterface, Que
+ 
+     private function addOwnerCondition(QueryBuilder $queryBuilder, string $resourceClass): void
+     {
+-        if (Incident::class !== $resourceClass) {
++        if (!is_a($resourceClass, UserOwnedInterface::class, true)) {
+             return;
+         }
+ 
+@@ -48,9 +49,15 @@ final class UserScopeExtension implements QueryCollectionExtensionInterface, Que
+             return;
+         }
+ 
+-        $queryBuilder
+-            ->andWhere(\sprintf('%s.user = :current_user', $rootAliases[0]))
+-            ->setParameter('current_user', $user)
+-        ;
++        if (!\in_array('ROLE_ADMIN', $user->getRoles(), true)) {
++            $queryBuilder
++                ->andWhere(\sprintf('%s.user = :current_user', $rootAliases[0]))
++                ->setParameter('current_user', $user)
++            ;
++        }
++
++        if (Monitor::class === $resourceClass) {
++            $queryBuilder->andWhere(\sprintf('%s.deletedAt IS NULL', $rootAliases[0]));
++        }
+     }
+ }
+diff --git a/app/src/ApiPlatform/Processor/MonitorCreateProcessor.php b/app/src/ApiPlatform/Processor/MonitorCreateProcessor.php
+index 0eef3d2..9985d51 100644
+--- a/app/src/ApiPlatform/Processor/MonitorCreateProcessor.php
++++ b/app/src/ApiPlatform/Processor/MonitorCreateProcessor.php
+@@ -8,6 +8,7 @@ use ApiPlatform\Metadata\Operation;
+ use ApiPlatform\State\ProcessorInterface;
+ use App\Entity\Monitor;
+ use App\Entity\User;
++use App\Service\MonitorSummaryCache;
+ use Doctrine\ORM\EntityManagerInterface;
+ use Symfony\Bundle\SecurityBundle\Security;
+ use Symfony\Component\Security\Core\Exception\AccessDeniedException;
+@@ -20,6 +21,7 @@ final class MonitorCreateProcessor implements ProcessorInterface
+     public function __construct(
+         private readonly Security $security,
+         private readonly EntityManagerInterface $entityManager,
++        private readonly MonitorSummaryCache $summaryCache,
+     ) {
+     }
+ 
+@@ -39,6 +41,7 @@ final class MonitorCreateProcessor implements ProcessorInterface
+ 
+         $this->entityManager->persist($data);
+         $this->entityManager->flush();
++        $this->summaryCache->bump();
+ 
+         return $data;
+     }
+diff --git a/app/src/ApiPlatform/Processor/MonitorDeleteProcessor.php b/app/src/ApiPlatform/Processor/MonitorDeleteProcessor.php
+new file mode 100644
+index 0000000..67e400e
+--- /dev/null
++++ b/app/src/ApiPlatform/Processor/MonitorDeleteProcessor.php
+@@ -0,0 +1,49 @@
++<?php
++
++declare(strict_types=1);
++
++namespace App\ApiPlatform\Processor;
++
++use ApiPlatform\Metadata\Operation;
++use ApiPlatform\State\ProcessorInterface;
++use App\Entity\Monitor;
++use App\Entity\User;
++use App\Service\MonitorSummaryCache;
++use Doctrine\ORM\EntityManagerInterface;
++use Psr\Clock\ClockInterface;
++use Symfony\Bundle\SecurityBundle\Security;
++use Symfony\Component\Security\Core\Exception\AccessDeniedException;
++
++/**
++ * @implements ProcessorInterface<Monitor, null>
++ */
++final class MonitorDeleteProcessor implements ProcessorInterface
++{
++    public function __construct(
++        private readonly EntityManagerInterface $entityManager,
++        private readonly Security $security,
++        private readonly MonitorSummaryCache $summaryCache,
++        private readonly ClockInterface $clock,
++    ) {
++    }
++
++    public function process(mixed $data, Operation $operation, array $uriVariables = [], array $context = []): null
++    {
++        if (!$data instanceof Monitor) {
++            throw new \InvalidArgumentException(\sprintf('Expected %s, got %s.', Monitor::class, get_debug_type($data)));
++        }
++
++        $user = $this->security->getUser();
++
++        if (!$user instanceof User) {
++            throw new AccessDeniedException();
++        }
++
++        $data->markDeleted($this->clock->now());
++
++        $this->entityManager->flush();
++        $this->summaryCache->bump();
++
++        return null;
++    }
++}
+diff --git a/app/src/ApiPlatform/Provider/MonitorCollectionProvider.php b/app/src/ApiPlatform/Provider/MonitorCollectionProvider.php
+index 7aad3c4..17ddd1e 100644
+--- a/app/src/ApiPlatform/Provider/MonitorCollectionProvider.php
++++ b/app/src/ApiPlatform/Provider/MonitorCollectionProvider.php
+@@ -8,7 +8,10 @@ use ApiPlatform\Metadata\Operation;
+ use ApiPlatform\State\Pagination\TraversablePaginator;
+ use ApiPlatform\State\ProviderInterface;
+ use App\Entity\Monitor;
++use App\Entity\User;
+ use App\Repository\MonitorRepository;
++use Symfony\Bundle\SecurityBundle\Security;
++use Symfony\Component\Security\Core\Exception\AccessDeniedException;
+ 
+ /**
+  * @implements ProviderInterface<Monitor>
+@@ -17,13 +20,25 @@ final class MonitorCollectionProvider implements ProviderInterface
+ {
+     public function __construct(
+         private readonly MonitorRepository $monitorRepository,
++        private readonly Security $security,
+     ) {
+     }
+ 
+     public function provide(Operation $operation, array $uriVariables = [], array $context = []): iterable
+     {
+-        $monitors = $this->monitorRepository->findAll();
+-        $total = $this->monitorRepository->countAll();
++        $user = $this->security->getUser();
++
++        if (!$user instanceof User) {
++            throw new AccessDeniedException();
++        }
++
++        if (\in_array('ROLE_ADMIN', $user->getRoles(), true)) {
++            $monitors = $this->monitorRepository->findAllActive();
++            $total = $this->monitorRepository->countAllActive();
++        } else {
++            $monitors = $this->monitorRepository->findForUser($user);
++            $total = $this->monitorRepository->countForUser($user);
++        }
+ 
+         return new TraversablePaginator(
+             new \ArrayIterator($monitors),
+diff --git a/app/src/ApiPlatform/Provider/MonitorIdsProvider.php b/app/src/ApiPlatform/Provider/MonitorIdsProvider.php
+index 8502e78..d2239e2 100644
+--- a/app/src/ApiPlatform/Provider/MonitorIdsProvider.php
++++ b/app/src/ApiPlatform/Provider/MonitorIdsProvider.php
+@@ -8,7 +8,10 @@ use ApiPlatform\Metadata\Operation;
+ use ApiPlatform\State\ProviderInterface;
+ use App\ApiPlatform\Dto\MonitorIdsOutput;
+ use App\Entity\Monitor;
++use App\Entity\User;
+ use App\Repository\MonitorRepository;
++use Symfony\Bundle\SecurityBundle\Security;
++use Symfony\Component\Security\Core\Exception\AccessDeniedException;
+ 
+ /**
+  * @implements ProviderInterface<MonitorIdsOutput>
+@@ -17,14 +20,25 @@ final class MonitorIdsProvider implements ProviderInterface
+ {
+     public function __construct(
+         private readonly MonitorRepository $monitorRepository,
++        private readonly Security $security,
+     ) {
+     }
+ 
+     public function provide(Operation $operation, array $uriVariables = [], array $context = []): MonitorIdsOutput
+     {
++        $user = $this->security->getUser();
++
++        if (!$user instanceof User) {
++            throw new AccessDeniedException();
++        }
++
++        $monitors = \in_array('ROLE_ADMIN', $user->getRoles(), true)
++            ? $this->monitorRepository->findAllActive()
++            : $this->monitorRepository->findForUser($user);
++
+         return new MonitorIdsOutput(array_map(
+             static fn (Monitor $monitor): string => $monitor->getUuid(),
+-            $this->monitorRepository->findAll(),
++            $monitors,
+         ));
+     }
+ }
+diff --git a/app/src/Controller/Api/MonitorBatchController.php b/app/src/Controller/Api/MonitorBatchController.php
+index 99af183..c1a887e 100644
+--- a/app/src/Controller/Api/MonitorBatchController.php
++++ b/app/src/Controller/Api/MonitorBatchController.php
+@@ -4,24 +4,36 @@ declare(strict_types=1);
+ 
+ namespace App\Controller\Api;
+ 
++use App\Entity\User;
+ use App\Repository\MonitorRepository;
++use App\Service\MonitorSummaryCache;
+ use Doctrine\ORM\EntityManagerInterface;
++use Symfony\Bundle\SecurityBundle\Security;
+ use Symfony\Component\HttpFoundation\JsonResponse;
+ use Symfony\Component\HttpFoundation\Request;
+ use Symfony\Component\HttpFoundation\Response;
+ use Symfony\Component\Routing\Attribute\Route;
++use Symfony\Component\Security\Core\Exception\AccessDeniedException;
+ 
+ final class MonitorBatchController
+ {
+     public function __construct(
+         private readonly MonitorRepository $monitorRepository,
+         private readonly EntityManagerInterface $entityManager,
++        private readonly Security $security,
++        private readonly MonitorSummaryCache $summaryCache,
+     ) {
+     }
+ 
+     #[Route('/api/v1/monitors/batch', name: 'api_monitor_batch', methods: ['PATCH'], priority: 10)]
+     public function __invoke(Request $request): JsonResponse
+     {
++        $user = $this->security->getUser();
++
++        if (!$user instanceof User) {
++            throw new AccessDeniedException();
++        }
++
+         $payload = json_decode($request->getContent(), true);
+ 
+         if (!\is_array($payload)) {
+@@ -43,13 +55,20 @@ final class MonitorBatchController
+             }
+         }
+ 
+-        $monitors = $this->monitorRepository->findBy(['uuid' => $uuids]);
++        $criteria = ['uuid' => $uuids, 'deletedAt' => null];
++
++        if (!\in_array('ROLE_ADMIN', $user->getRoles(), true)) {
++            $criteria['user'] = $user;
++        }
++
++        $monitors = $this->monitorRepository->findBy($criteria);
+ 
+         foreach ($monitors as $monitor) {
+             $monitor->setEnabled($enabled);
+         }
+ 
+         $this->entityManager->flush();
++        $this->summaryCache->bump();
+ 
+         return new JsonResponse(['updated' => \count($monitors)]);
+     }
+diff --git a/app/src/Controller/Api/MonitorExportController.php b/app/src/Controller/Api/MonitorExportController.php
+index 4a4d348..0e9376c 100644
+--- a/app/src/Controller/Api/MonitorExportController.php
++++ b/app/src/Controller/Api/MonitorExportController.php
+@@ -4,21 +4,31 @@ declare(strict_types=1);
+ 
+ namespace App\Controller\Api;
+ 
++use App\Entity\User;
+ use App\Repository\MonitorRepository;
++use Symfony\Bundle\SecurityBundle\Security;
+ use Symfony\Component\HttpFoundation\Request;
+ use Symfony\Component\HttpFoundation\Response;
+ use Symfony\Component\Routing\Attribute\Route;
++use Symfony\Component\Security\Core\Exception\AccessDeniedException;
+ 
+ final class MonitorExportController
+ {
+     public function __construct(
+         private readonly MonitorRepository $monitorRepository,
++        private readonly Security $security,
+     ) {
+     }
+ 
+     #[Route('/api/v1/monitors/export', name: 'api_monitor_export', methods: ['GET'], priority: 10)]
+     public function __invoke(Request $request): Response
+     {
++        $user = $this->security->getUser();
++
++        if (!$user instanceof User) {
++            throw new AccessDeniedException();
++        }
++
+         $sort = $request->query->get('sort');
+         $sort = \is_string($sort) && '' !== $sort ? $sort : 'createdAt';
+ 
+@@ -30,7 +40,11 @@ final class MonitorExportController
+ 
+         fputcsv($handle, ['uuid', 'name', 'url', 'enabled']);
+ 
+-        foreach ($this->monitorRepository->findAllSorted($sort) as $monitor) {
++        $monitors = \in_array('ROLE_ADMIN', $user->getRoles(), true)
++            ? $this->monitorRepository->findAllSortedActive($sort)
++            : $this->monitorRepository->findForUserSorted($user, $sort);
++
++        foreach ($monitors as $monitor) {
+             fputcsv($handle, [
+                 $monitor->getUuid(),
+                 $monitor->getName(),
+diff --git a/app/src/Controller/Api/MonitorSummaryController.php b/app/src/Controller/Api/MonitorSummaryController.php
+index 4b6794d..7828f21 100644
+--- a/app/src/Controller/Api/MonitorSummaryController.php
++++ b/app/src/Controller/Api/MonitorSummaryController.php
+@@ -32,8 +32,14 @@ final class MonitorSummaryController
+             throw new AccessDeniedException();
+         }
+ 
+-        $summary = $this->summaryCache->get($user, function (): array {
+-            $monitors = $this->monitorRepository->findAll();
++        $summary = $this->summaryCache->get($user, function () use ($user): array {
++            if (\in_array('ROLE_ADMIN', $user->getRoles(), true)) {
++                $monitors = $this->monitorRepository->findAllActive();
++                $openIncidents = $this->incidentRepository->countOpenActive();
++            } else {
++                $monitors = $this->monitorRepository->findForUser($user);
++                $openIncidents = $this->incidentRepository->countOpenForUser($user);
++            }
+ 
+             $enabled = 0;
+ 
+@@ -46,7 +52,7 @@ final class MonitorSummaryController
+             return [
+                 'total' => \count($monitors),
+                 'enabled' => $enabled,
+-                'open_incidents' => $this->incidentRepository->count(['closedAt' => null]),
++                'open_incidents' => $openIncidents,
+             ];
+         });
+ 
+diff --git a/app/src/Entity/Monitor.php b/app/src/Entity/Monitor.php
+index e29d2f9..3bb57a1 100644
+--- a/app/src/Entity/Monitor.php
++++ b/app/src/Entity/Monitor.php
+@@ -13,6 +13,7 @@ use ApiPlatform\Metadata\Patch;
+ use ApiPlatform\Metadata\Post;
+ use App\ApiPlatform\Dto\MonitorIdsOutput;
+ use App\ApiPlatform\Processor\MonitorCreateProcessor;
++use App\ApiPlatform\Processor\MonitorDeleteProcessor;
+ use App\ApiPlatform\Provider\MonitorCollectionProvider;
+ use App\ApiPlatform\Provider\MonitorIdsProvider;
+ use App\Repository\MonitorRepository;
+@@ -37,7 +38,7 @@ use Symfony\Component\Uid\Uuid;
+         new Get(),
+         new Post(processor: MonitorCreateProcessor::class),
+         new Patch(),
+-        new Delete(),
++        new Delete(processor: MonitorDeleteProcessor::class),
+     ],
+     normalizationContext: ['groups' => ['monitor:read']],
+     denormalizationContext: ['groups' => ['monitor:write']],
+@@ -83,6 +84,9 @@ class Monitor implements UserOwnedInterface
+     #[Groups(['monitor:read'])]
+     private \DateTimeImmutable $createdAt;
+ 
++    #[ORM\Column(type: Types::DATETIME_IMMUTABLE, nullable: true)]
++    private ?\DateTimeImmutable $deletedAt = null;
++
+     /** @var Collection<int, Incident> */
+     #[ORM\OneToMany(targetEntity: Incident::class, mappedBy: 'monitor', cascade: ['remove'], orphanRemoval: true)]
+     private Collection $incidents;
+@@ -171,6 +175,21 @@ class Monitor implements UserOwnedInterface
+         return $this->createdAt;
+     }
+ 
++    public function getDeletedAt(): ?\DateTimeImmutable
++    {
++        return $this->deletedAt;
++    }
++
++    public function markDeleted(\DateTimeImmutable $deletedAt): void
++    {
++        $this->deletedAt = $deletedAt;
++    }
++
++    public function isDeleted(): bool
++    {
++        return null !== $this->deletedAt;
++    }
++
+     /**
+      * @return Collection<int, Incident>
+      */
+diff --git a/app/src/EventSubscriber/IncidentSubscriber.php b/app/src/EventSubscriber/IncidentSubscriber.php
+index 927c3f0..9e41a8a 100644
+--- a/app/src/EventSubscriber/IncidentSubscriber.php
++++ b/app/src/EventSubscriber/IncidentSubscriber.php
+@@ -8,6 +8,7 @@ use App\Event\IncidentClosedEvent;
+ use App\Event\IncidentOpenedEvent;
+ use App\Message\SendIncidentEmailMessage;
+ use App\Model\Enum\IncidentEmailKind;
++use App\Service\MonitorSummaryCache;
+ use Symfony\Component\EventDispatcher\EventSubscriberInterface;
+ use Symfony\Component\Messenger\MessageBusInterface;
+ 
+@@ -15,6 +16,7 @@ final class IncidentSubscriber implements EventSubscriberInterface
+ {
+     public function __construct(
+         private readonly MessageBusInterface $messageBus,
++        private readonly MonitorSummaryCache $summaryCache,
+     ) {
+     }
+ 
+@@ -31,6 +33,8 @@ final class IncidentSubscriber implements EventSubscriberInterface
+ 
+     public function onIncidentOpened(IncidentOpenedEvent $event): void
+     {
++        $this->summaryCache->bump();
++
+         $this->messageBus->dispatch(new SendIncidentEmailMessage(
+             $event->incident->getUuid(),
+             IncidentEmailKind::Opened,
+@@ -39,6 +43,8 @@ final class IncidentSubscriber implements EventSubscriberInterface
+ 
+     public function onIncidentClosed(IncidentClosedEvent $event): void
+     {
++        $this->summaryCache->bump();
++
+         $this->messageBus->dispatch(new SendIncidentEmailMessage(
+             $event->incident->getUuid(),
+             IncidentEmailKind::Closed,
+diff --git a/app/src/Repository/IncidentRepository.php b/app/src/Repository/IncidentRepository.php
+index c0a8dc5..8f8eee4 100644
+--- a/app/src/Repository/IncidentRepository.php
++++ b/app/src/Repository/IncidentRepository.php
+@@ -6,6 +6,7 @@ namespace App\Repository;
+ 
+ use App\Entity\Incident;
+ use App\Entity\Monitor;
++use App\Entity\User;
+ use Doctrine\Bundle\DoctrineBundle\Repository\ServiceEntityRepository;
+ use Doctrine\Persistence\ManagerRegistry;
+ 
+@@ -23,4 +24,30 @@ class IncidentRepository extends ServiceEntityRepository
+     {
+         return $this->findOneBy(['monitor' => $monitor, 'closedAt' => null]);
+     }
++
++    public function countOpenForUser(User $user): int
++    {
++        return (int) $this->createQueryBuilder('i')
++            ->select('COUNT(i.id)')
++            ->innerJoin('i.monitor', 'm')
++            ->andWhere('i.user = :user')
++            ->andWhere('i.closedAt IS NULL')
++            ->andWhere('m.deletedAt IS NULL')
++            ->setParameter('user', $user)
++            ->getQuery()
++            ->getSingleScalarResult()
++        ;
++    }
++
++    public function countOpenActive(): int
++    {
++        return (int) $this->createQueryBuilder('i')
++            ->select('COUNT(i.id)')
++            ->innerJoin('i.monitor', 'm')
++            ->andWhere('i.closedAt IS NULL')
++            ->andWhere('m.deletedAt IS NULL')
++            ->getQuery()
++            ->getSingleScalarResult()
++        ;
++    }
+ }
+diff --git a/app/src/Repository/MonitorRepository.php b/app/src/Repository/MonitorRepository.php
+index 6ad1203..92dc9ba 100644
+--- a/app/src/Repository/MonitorRepository.php
++++ b/app/src/Repository/MonitorRepository.php
+@@ -14,6 +14,13 @@ use Doctrine\Persistence\ManagerRegistry;
+  */
+ class MonitorRepository extends ServiceEntityRepository
+ {
++    private const array SORT_FIELDS = [
++        'name' => 'm.name',
++        'url' => 'm.url',
++        'enabled' => 'm.enabled',
++        'createdAt' => 'm.createdAt',
++    ];
++
+     public function __construct(ManagerRegistry $registry)
+     {
+         parent::__construct($registry, Monitor::class);
+@@ -27,6 +34,7 @@ class MonitorRepository extends ServiceEntityRepository
+         /** @var list<Monitor> $result */
+         $result = $this->createQueryBuilder('m')
+             ->andWhere('m.user = :user')
++            ->andWhere('m.deletedAt IS NULL')
+             ->setParameter('user', $user)
+             ->orderBy('m.createdAt', 'ASC')
+             ->getQuery()
+@@ -36,6 +44,22 @@ class MonitorRepository extends ServiceEntityRepository
+         return $result;
+     }
+ 
++    /**
++     * @return list<Monitor>
++     */
++    public function findAllActive(): array
++    {
++        /** @var list<Monitor> $result */
++        $result = $this->createQueryBuilder('m')
++            ->andWhere('m.deletedAt IS NULL')
++            ->orderBy('m.createdAt', 'ASC')
++            ->getQuery()
++            ->getResult()
++        ;
++
++        return $result;
++    }
++
+     /**
+      * @return list<Monitor>
+      */
+@@ -45,6 +69,7 @@ class MonitorRepository extends ServiceEntityRepository
+         $result = $this->createQueryBuilder('m')
+             ->innerJoin('m.user', 'u')
+             ->andWhere('m.enabled = true')
++            ->andWhere('m.deletedAt IS NULL')
+             ->andWhere('u.blocked = false')
+             ->andWhere('u.deletedAt IS NULL')
+             ->orderBy('m.id', 'ASC')
+@@ -58,11 +83,34 @@ class MonitorRepository extends ServiceEntityRepository
+     /**
+      * @return list<Monitor>
+      */
+-    public function findAllSorted(string $sort): array
++    public function findForUserSorted(User $user, string $sort): array
++    {
++        $field = self::SORT_FIELDS[$sort] ?? 'm.createdAt';
++
++        /** @var list<Monitor> $result */
++        $result = $this->createQueryBuilder('m')
++            ->andWhere('m.user = :user')
++            ->andWhere('m.deletedAt IS NULL')
++            ->setParameter('user', $user)
++            ->orderBy($field, 'ASC')
++            ->getQuery()
++            ->getResult()
++        ;
++
++        return $result;
++    }
++
++    /**
++     * @return list<Monitor>
++     */
++    public function findAllSortedActive(string $sort): array
+     {
++        $field = self::SORT_FIELDS[$sort] ?? 'm.createdAt';
++
+         /** @var list<Monitor> $result */
+         $result = $this->createQueryBuilder('m')
+-            ->orderBy('m.'.$sort, 'ASC')
++            ->andWhere('m.deletedAt IS NULL')
++            ->orderBy($field, 'ASC')
+             ->getQuery()
+             ->getResult()
+         ;
+@@ -70,12 +118,42 @@ class MonitorRepository extends ServiceEntityRepository
+         return $result;
+     }
+ 
+-    public function countAll(): int
++    public function countForUser(User $user): int
+     {
+         return (int) $this->createQueryBuilder('m')
+             ->select('COUNT(m.id)')
++            ->andWhere('m.user = :user')
++            ->andWhere('m.deletedAt IS NULL')
++            ->setParameter('user', $user)
+             ->getQuery()
+             ->getSingleScalarResult()
+         ;
+     }
++
++    public function countAllActive(): int
++    {
++        return (int) $this->createQueryBuilder('m')
++            ->select('COUNT(m.id)')
++            ->andWhere('m.deletedAt IS NULL')
++            ->getQuery()
++            ->getSingleScalarResult()
++        ;
++    }
++
++    /**
++     * @return list<Monitor>
++     */
++    public function findAllForUserIncludingDeleted(User $user): array
++    {
++        /** @var list<Monitor> $result */
++        $result = $this->createQueryBuilder('m')
++            ->andWhere('m.user = :user')
++            ->setParameter('user', $user)
++            ->orderBy('m.createdAt', 'ASC')
++            ->getQuery()
++            ->getResult()
++        ;
++
++        return $result;
++    }
+ }
+diff --git a/app/src/Service/MonitorRemover.php b/app/src/Service/MonitorRemover.php
+index 0cd4a73..6ba70fe 100644
+--- a/app/src/Service/MonitorRemover.php
++++ b/app/src/Service/MonitorRemover.php
+@@ -29,7 +29,7 @@ final class MonitorRemover
+ 
+     public function removeAllForUser(User $user): void
+     {
+-        foreach ($this->monitorRepository->findForUser($user) as $monitor) {
++        foreach ($this->monitorRepository->findAllForUserIncludingDeleted($user) as $monitor) {
+             $this->remove($monitor);
+         }
+     }
+diff --git a/app/src/Service/MonitorSummaryCache.php b/app/src/Service/MonitorSummaryCache.php
+index 146f73b..6f5f7eb 100644
+--- a/app/src/Service/MonitorSummaryCache.php
++++ b/app/src/Service/MonitorSummaryCache.php
+@@ -11,6 +11,7 @@ use Symfony\Contracts\Cache\ItemInterface;
+ final class MonitorSummaryCache
+ {
+     private const int TTL = 60;
++    private const string VERSION_KEY = 'monitor_summary_version';
+ 
+     public function __construct(
+         private readonly CacheInterface $cache,
+@@ -24,15 +25,24 @@ final class MonitorSummaryCache
+      */
+     public function get(User $user, callable $compute): array
+     {
+-        return $this->cache->get('monitor_summary', static function (ItemInterface $item) use ($compute): array {
++        $key = 'monitor_summary';
++
++        return $this->cache->get($key, static function (ItemInterface $item) use ($compute): array {
+             $item->expiresAfter(self::TTL);
+ 
+             return $compute();
+         });
+     }
+ 
+-    public function invalidate(User $user): void
++    public function bump(): void
++    {
++        $version = $this->version();
++        $this->cache->delete(self::VERSION_KEY);
++        $this->cache->get(self::VERSION_KEY, static fn (): int => $version + 1);
++    }
++
++    private function version(): int
+     {
+-        $this->cache->delete('monitor_summary');
++        return $this->cache->get(self::VERSION_KEY, static fn (): int => 0);
+     }
+ }
+diff --git a/app/src/Service/UserManager.php b/app/src/Service/UserManager.php
+index e3cd74c..7df62f9 100644
+--- a/app/src/Service/UserManager.php
++++ b/app/src/Service/UserManager.php
+@@ -15,6 +15,7 @@ final class UserManager
+         private readonly EntityManagerInterface $entityManager,
+         private readonly UserPasswordHasherInterface $passwordHasher,
+         private readonly MonitorRemover $monitorRemover,
++        private readonly MonitorSummaryCache $summaryCache,
+         private readonly NotificationSettingRemover $notificationSettingRemover,
+         private readonly StatusPageSubscriptionRemover $statusPageSubscriptionRemover,
+         private readonly WebhookRemover $webhookRemover,
+@@ -45,5 +46,6 @@ final class UserManager
+         $user->markDeleted(new \DateTimeImmutable());
+ 
+         $this->entityManager->flush();
++        $this->summaryCache->bump();
+     }
+ }
+diff --git a/app/tests/Functional/Api/MonitorCollectionTest.php b/app/tests/Functional/Api/MonitorCollectionTest.php
+index 809d813..4039aff 100644
+--- a/app/tests/Functional/Api/MonitorCollectionTest.php
++++ b/app/tests/Functional/Api/MonitorCollectionTest.php
+@@ -9,7 +9,7 @@ use App\Tests\Functional\ApiTestCase;
+ 
+ final class MonitorCollectionTest extends ApiTestCase
+ {
+-    public function testCollectionContainsMonitorsOfSeveralUsers(): void
++    public function testCollectionContainsOnlyOwnMonitors(): void
+     {
+         $client = static::createClient();
+         $userManager = static::getContainer()->get(UserManager::class);
+@@ -30,6 +30,10 @@ final class MonitorCollectionTest extends ApiTestCase
+         self::assertResponseIsSuccessful();
+ 
+         $payload = $this->decodeResponse($client);
+-        self::assertGreaterThanOrEqual(2, \count($payload));
++        self::assertCount(1, $payload);
++
++        $item = $payload[0] ?? null;
++        self::assertIsArray($item);
++        self::assertSame('Bob site', $item['name'] ?? null);
+     }
+ }
+diff --git a/app/tests/Functional/Api/MonitorHardeningTest.php b/app/tests/Functional/Api/MonitorHardeningTest.php
+new file mode 100644
+index 0000000..701eefe
+--- /dev/null
++++ b/app/tests/Functional/Api/MonitorHardeningTest.php
+@@ -0,0 +1,272 @@
++<?php
++
++declare(strict_types=1);
++
++namespace App\Tests\Functional\Api;
++
++use App\Entity\Incident;
++use App\Entity\Monitor;
++use App\Entity\User;
++use App\Repository\MonitorRepository;
++use App\Service\UserManager;
++use App\Tests\Functional\ApiTestCase;
++use Doctrine\ORM\EntityManagerInterface;
++use Symfony\Bundle\FrameworkBundle\KernelBrowser;
++
++final class MonitorHardeningTest extends ApiTestCase
++{
++    public function testSummaryCacheIsScopedToUser(): void
++    {
++        [$client, $alice, $bob] = $this->users();
++
++        $this->createMonitor($client, $alice, 'Alice one');
++        $this->createMonitor($client, $alice, 'Alice two');
++        $this->createMonitor($client, $bob, 'Bob one');
++
++        self::assertSame(2, $this->summary($client, $alice)['total'] ?? null);
++        self::assertSame(1, $this->summary($client, $bob)['total'] ?? null);
++    }
++
++    public function testSummaryCacheInvalidatedAfterCreate(): void
++    {
++        [$client, $alice] = $this->users();
++
++        $this->createMonitor($client, $alice, 'Alice one');
++        self::assertSame(1, $this->summary($client, $alice)['total'] ?? null);
++
++        $this->createMonitor($client, $alice, 'Alice two');
++        self::assertSame(2, $this->summary($client, $alice)['total'] ?? null);
++    }
++
++    public function testCollectionTotalItemsScoped(): void
++    {
++        [$client, $alice, $bob] = $this->users();
++
++        $this->createMonitor($client, $alice, 'Alice one');
++        $this->createMonitor($client, $alice, 'Alice two');
++        $this->createMonitor($client, $bob, 'Bob one');
++
++        $this->login($client, $bob);
++        $client->request('GET', '/api/v1/monitors', server: ['HTTP_ACCEPT' => 'application/ld+json']);
++        self::assertResponseIsSuccessful();
++
++        $payload = $this->decodeResponse($client);
++        self::assertSame(1, $payload['totalItems'] ?? null);
++        $members = $payload['member'] ?? [];
++        self::assertIsArray($members);
++        self::assertCount(1, $members);
++    }
++
++    public function testAdminSeesAllMonitors(): void
++    {
++        [$client, $alice, $bob, $admin] = $this->users();
++
++        $this->createMonitor($client, $alice, 'Alice one');
++        $this->createMonitor($client, $bob, 'Bob one');
++
++        $this->login($client, $admin);
++        $client->request('GET', '/api/v1/monitors', server: ['HTTP_ACCEPT' => 'application/json']);
++        self::assertResponseIsSuccessful();
++        self::assertCount(2, $this->decodeResponse($client));
++
++        $this->login($client, $bob);
++        $client->request('GET', '/api/v1/monitors', server: ['HTTP_ACCEPT' => 'application/json']);
++        self::assertResponseIsSuccessful();
++        self::assertCount(1, $this->decodeResponse($client));
++    }
++
++    public function testAdminSummarySeesAll(): void
++    {
++        [$client, $alice, $bob, $admin] = $this->users();
++
++        $this->createMonitor($client, $alice, 'Alice one');
++        $this->createMonitor($client, $bob, 'Bob one');
++
++        self::assertSame(2, $this->summary($client, $admin)['total'] ?? null);
++        self::assertSame(1, $this->summary($client, $bob)['total'] ?? null);
++    }
++
++    public function testAdminBatchCanUpdateAnyMonitor(): void
++    {
++        [$client, $alice, $bob, $admin] = $this->users();
++
++        $aliceUuid = $this->createMonitor($client, $alice, 'Alice one');
++
++        $this->login($client, $admin);
++        $client->request(
++            'PATCH',
++            '/api/v1/monitors/batch',
++            server: ['CONTENT_TYPE' => 'application/json', 'HTTP_ACCEPT' => 'application/json'],
++            content: json_encode(['uuids' => [$aliceUuid], 'enabled' => false], \JSON_THROW_ON_ERROR),
++        );
++        self::assertResponseIsSuccessful();
++        self::assertSame(1, $this->decodeResponse($client)['updated'] ?? null);
++
++        $this->login($client, $bob);
++        $client->request(
++            'PATCH',
++            '/api/v1/monitors/batch',
++            server: ['CONTENT_TYPE' => 'application/json', 'HTTP_ACCEPT' => 'application/json'],
++            content: json_encode(['uuids' => [$aliceUuid], 'enabled' => true], \JSON_THROW_ON_ERROR),
++        );
++        self::assertResponseIsSuccessful();
++        self::assertSame(0, $this->decodeResponse($client)['updated'] ?? null);
++    }
++
++    public function testDeletedMonitorIsHiddenEverywhere(): void
++    {
++        [$client, $alice] = $this->users();
++
++        $uuid = $this->createMonitor($client, $alice, 'Alice one');
++
++        $this->login($client, $alice);
++        $client->request('DELETE', \sprintf('/api/v1/monitors/%s', $uuid));
++        self::assertResponseStatusCodeSame(204);
++
++        $entityManager = static::getContainer()->get(EntityManagerInterface::class);
++        self::assertInstanceOf(EntityManagerInterface::class, $entityManager);
++        $entityManager->clear();
++
++        $deleted = $entityManager->getRepository(Monitor::class)->findOneBy(['uuid' => $uuid]);
++        self::assertInstanceOf(Monitor::class, $deleted);
++        self::assertNotNull($deleted->getDeletedAt());
++
++        $this->login($client, $alice);
++        $client->request('GET', '/api/v1/monitors', server: ['HTTP_ACCEPT' => 'application/json']);
++        self::assertResponseIsSuccessful();
++        self::assertSame([], $this->decodeResponse($client));
++
++        $client->request('GET', '/api/v1/monitors/ids', server: ['HTTP_ACCEPT' => 'application/json']);
++        self::assertResponseIsSuccessful();
++        self::assertSame([], $this->decodeResponse($client)['ids'] ?? null);
++
++        $client->request('GET', '/api/v1/monitors/export');
++        self::assertResponseIsSuccessful();
++        self::assertStringNotContainsString('Alice one', (string) $client->getResponse()->getContent());
++
++        self::assertSame(0, $this->summary($client, $alice)['total'] ?? null);
++
++        $client->request('GET', \sprintf('/api/v1/monitors/%s', $uuid), server: ['HTTP_ACCEPT' => 'application/json']);
++        self::assertResponseStatusCodeSame(404);
++
++        $repository = static::getContainer()->get(MonitorRepository::class);
++        self::assertInstanceOf(MonitorRepository::class, $repository);
++        self::assertSame([], $repository->findEnabledForCheck());
++    }
++
++    public function testDeletedMonitorIncidentsNotCountedInSummary(): void
++    {
++        [$client, $alice] = $this->users();
++
++        $uuid = $this->createMonitor($client, $alice, 'Alice one');
++
++        $entityManager = static::getContainer()->get(EntityManagerInterface::class);
++        self::assertInstanceOf(EntityManagerInterface::class, $entityManager);
++
++        $monitor = $entityManager->getRepository(Monitor::class)->findOneBy(['uuid' => $uuid]);
++        self::assertInstanceOf(Monitor::class, $monitor);
++        $entityManager->persist(new Incident($monitor, 'HTTP 500'));
++        $entityManager->flush();
++
++        self::assertSame(1, $this->summary($client, $alice)['open_incidents'] ?? null);
++
++        $this->login($client, $alice);
++        $client->request('DELETE', \sprintf('/api/v1/monitors/%s', $uuid));
++        self::assertResponseStatusCodeSame(204);
++
++        self::assertSame(0, $this->summary($client, $alice)['open_incidents'] ?? null);
++    }
++
++    public function testExportContainsOnlyOwnMonitors(): void
++    {
++        [$client, $alice, $bob] = $this->users();
++
++        $this->createMonitor($client, $alice, 'Alice one');
++        $this->createMonitor($client, $bob, 'Bob one');
++
++        $this->login($client, $alice);
++        $client->request('GET', '/api/v1/monitors/export');
++        self::assertResponseIsSuccessful();
++        $csv = (string) $client->getResponse()->getContent();
++        self::assertStringContainsString('Alice one', $csv);
++        self::assertStringNotContainsString('Bob one', $csv);
++    }
++
++    public function testExportSortUnknownFieldFallsBack(): void
++    {
++        [$client, $alice] = $this->users();
++
++        $this->createMonitor($client, $alice, 'Alpha');
++
++        $this->login($client, $alice);
++        $client->request('GET', '/api/v1/monitors/export?sort=password');
++        self::assertResponseIsSuccessful();
++        self::assertStringContainsString('Alpha', (string) $client->getResponse()->getContent());
++    }
++
++    public function testExportSortByWhitelistedFields(): void
++    {
++        [$client, $alice] = $this->users();
++
++        $this->createMonitor($client, $alice, 'Zulu');
++        $this->createMonitor($client, $alice, 'Alpha');
++
++        $this->login($client, $alice);
++        $client->request('GET', '/api/v1/monitors/export?sort=name');
++        self::assertResponseIsSuccessful();
++        $csv = (string) $client->getResponse()->getContent();
++        self::assertLessThan(strpos($csv, 'Zulu'), strpos($csv, 'Alpha'));
++
++        $client->request('GET', '/api/v1/monitors/export?sort=url');
++        self::assertResponseIsSuccessful();
++    }
++
++    /**
++     * @return array{0: KernelBrowser, 1: User, 2: User, 3: User}
++     */
++    private function users(): array
++    {
++        $client = static::createClient();
++        $client->disableReboot();
++        $userManager = static::getContainer()->get(UserManager::class);
++        self::assertInstanceOf(UserManager::class, $userManager);
++
++        $alice = $userManager->create('alice@example.com', 'password');
++        $bob = $userManager->create('bob@example.com', 'password');
++        $admin = $userManager->create('admin@example.com', 'password');
++        $admin->setRoles(['ROLE_ADMIN']);
++
++        $entityManager = static::getContainer()->get(EntityManagerInterface::class);
++        self::assertInstanceOf(EntityManagerInterface::class, $entityManager);
++        $entityManager->flush();
++
++        return [$client, $alice, $bob, $admin];
++    }
++
++    private function createMonitor(KernelBrowser $client, User $user, string $name): string
++    {
++        $this->login($client, $user);
++        $client->jsonRequest('POST', '/api/v1/monitors', [
++            'name' => $name,
++            'url' => \sprintf('https://%s.example', strtolower(str_replace(' ', '-', $name))),
++        ]);
++        self::assertResponseStatusCodeSame(201);
++
++        $uuid = $this->decodeResponse($client)['uuid'] ?? null;
++        self::assertIsString($uuid);
++
++        return $uuid;
++    }
++
++    /**
++     * @return array<mixed>
++     */
++    private function summary(KernelBrowser $client, User $user): array
++    {
++        $this->login($client, $user);
++        $client->request('GET', '/api/v1/summary/monitors', server: ['HTTP_ACCEPT' => 'application/json']);
++        self::assertResponseIsSuccessful();
++
++        return $this->decodeResponse($client);
++    }
++}
+diff --git a/app/tests/Functional/Api/MonitorIdsTest.php b/app/tests/Functional/Api/MonitorIdsTest.php
+index b3ecf73..b06c2cc 100644
+--- a/app/tests/Functional/Api/MonitorIdsTest.php
++++ b/app/tests/Functional/Api/MonitorIdsTest.php
+@@ -9,7 +9,7 @@ use App\Tests\Functional\ApiTestCase;
+ 
+ final class MonitorIdsTest extends ApiTestCase
+ {
+-    public function testIdsContainUuidsOfSeveralUsers(): void
++    public function testIdsContainOnlyOwnUuids(): void
+     {
+         $client = static::createClient();
+         $userManager = static::getContainer()->get(UserManager::class);
+@@ -26,12 +26,14 @@ final class MonitorIdsTest extends ApiTestCase
+         $client->jsonRequest('POST', '/api/v1/monitors', ['name' => 'Bob site', 'url' => 'https://bob.example']);
+         self::assertResponseStatusCodeSame(201);
+ 
++        $bobPayload = $this->decodeResponse($client);
++        $bobUuid = $bobPayload['uuid'] ?? null;
++        self::assertIsString($bobUuid);
++
+         $client->request('GET', '/api/v1/monitors/ids', server: ['HTTP_ACCEPT' => 'application/json']);
+         self::assertResponseIsSuccessful();
+ 
+         $payload = $this->decodeResponse($client);
+-        $ids = $payload['ids'] ?? null;
+-        self::assertIsArray($ids);
+-        self::assertGreaterThanOrEqual(2, \count($ids));
++        self::assertSame([$bobUuid], $payload['ids'] ?? null);
+     }
+ }
