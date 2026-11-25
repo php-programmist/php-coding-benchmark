@@ -1,0 +1,27 @@
+parameters:
+
+services:
+    _defaults:
+        autowire: true
+        autoconfigure: true
+
+    App\:
+        resource: '../src/'
+        exclude:
+            - '../src/DependencyInjection/'
+            - '../src/Entity/'
+            - '../src/Controller/'
+            - '../src/Kernel.php'
+
+    app.cache.summary:
+        class: Symfony\Component\Cache\Adapter\ArrayAdapter
+        autoconfigure: false
+        arguments: [0, false]
+
+    App\Service\MonitorSummaryCache:
+        arguments:
+            $cache: '@app.cache.summary'
+
+    App\Controller\:
+        resource: '../src/Controller/'
+        tags: ['controller.service_arguments']

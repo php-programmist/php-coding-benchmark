@@ -1,0 +1,11 @@
+{% if kind.value == 'opened' %}
+    <p>Monitor <strong>{{ incident.monitor.name }}</strong> ({{ incident.monitor.url }}) is down.</p>
+    {% if incident.error %}
+        <p>Error: {{ incident.error }}</p>
+    {% endif %}
+    <p>Opened at: {{ incident.openedAt|date('Y-m-d H:i:s') }} UTC</p>
+{% else %}
+    <p>Monitor <strong>{{ incident.monitor.name }}</strong> ({{ incident.monitor.url }}) is back up.</p>
+    <p>Incident opened at: {{ incident.openedAt|date('Y-m-d H:i:s') }} UTC</p>
+    <p>Closed at: {{ incident.closedAt|date('Y-m-d H:i:s') }} UTC</p>
+{% endif %}

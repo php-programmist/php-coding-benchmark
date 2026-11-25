@@ -1,0 +1,11 @@
+api_platform:
+    title: Monitoring Service
+    version: 1.0.0
+    name_converter: 'serializer.name_converter.camel_case_to_snake_case'
+    formats:
+        jsonld: ['application/ld+json']
+        json: ['application/json']
+    defaults:
+        stateless: true
+        cache_headers:
+            vary: ['Content-Type', 'Authorization', 'Origin']

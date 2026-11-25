@@ -1,0 +1,14 @@
+/app/vendor/
+/app/var/
+/app/public/bundles/
+/app/config/jwt/
+/app/.php-cs-fixer.cache
+/app/.phpunit.result.cache
+/app/.phpstan/
+/app/.env.local
+/app/.env.local.php
+/app/.env.*.local
+/app/config/secrets/prod/prod.decrypt.private.php
+/.idea/
+/runs/models/**/app.tar.gz
+/runs/models/**/transcript.jsonl
