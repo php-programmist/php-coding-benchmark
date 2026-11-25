@@ -173,12 +173,18 @@ def main():
 
                 cells.append(f"{task_data['score']:.3f} ({task_data['score_min']:.2f}..{task_data['score_max']:.2f})")
 
-                seconds.append(task_data["seconds"])
-                tokens_in.append(task_data["tokens_in"])
-                tokens_out.append(task_data["tokens_out"])
-                tokens_reasoning.append(task_data.get("tokens_reasoning"))
-                tool_calls.append(task_data["tool_calls"])
-                per_minute.append(task_data["score_per_minute"])
+                if task_data["seconds"]:
+                    seconds.append(task_data["seconds"])
+                if task_data["tokens_in"]:
+                    tokens_in.append(task_data["tokens_in"])
+                if task_data["tokens_out"]:
+                    tokens_out.append(task_data["tokens_out"])
+                if task_data.get("tokens_reasoning") is not None:
+                    tokens_reasoning.append(task_data["tokens_reasoning"])
+                if task_data["tool_calls"] is not None:
+                    tool_calls.append(task_data["tool_calls"])
+                if task_data["score_per_minute"] is not None:
+                    per_minute.append(task_data["score_per_minute"])
 
             mean_cell = f"{data['mean_of_task_medians']:.3f}" if data["mean_of_task_medians"] is not None else "—"
             lines.append(
@@ -187,11 +193,11 @@ def main():
                     data["thinking"],
                     " | ".join(cells),
                     mean_cell,
-                    f"{median([s for s in seconds if s]) / 60:.1f}" if seconds else "—",
-                    f"{int(median([t for t in tokens_in if t]))}/{int(median([t for t in tokens_out if t]))}" if tokens_in else "—",
-                    f"{int(median([t for t in tokens_reasoning if t]))}" if any(tokens_reasoning) else "—",
-                    f"{int(median([t for t in tool_calls if t is not None]))}" if tool_calls else "—",
-                    f"{median([p for p in per_minute if p is not None]):.3f}" if per_minute else "—",
+                    f"{median(seconds) / 60:.1f}" if seconds else "—",
+                    f"{int(median(tokens_in))}/{int(median(tokens_out))}" if tokens_in else "—",
+                    f"{int(median(tokens_reasoning))}" if tokens_reasoning else "—",
+                    f"{int(median(tool_calls))}" if tool_calls else "—",
+                    f"{median(per_minute):.3f}" if per_minute else "—",
                 )
             )
 

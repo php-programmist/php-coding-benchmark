@@ -89,7 +89,7 @@ grade "/repo/runs/models/$CONFIG/$TASK-$INDEX/result-b.json" \
     "/repo/runs/models/$CONFIG/$TASK-$INDEX/report.md" \
     "/repo/runs/models/$CONFIG/$TASK-$INDEX/transcript.jsonl"
 
-python3 - "$ARTIFACTS/result-a.json" "$ARTIFACTS/result-b.json" "$REPO/grader/baseline/$GRADE_TASK.json" "$ARTIFACTS/result.json" <<'PY'
+python3 - "$ARTIFACTS/result-a.json" "$ARTIFACTS/result-b.json" "$REPO/grader/baseline/$TASK.json" "$ARTIFACTS/result.json" <<'PY'
 import json, sys
 
 a = json.load(open(sys.argv[1]))

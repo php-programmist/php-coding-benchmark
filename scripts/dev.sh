@@ -1,18 +1,25 @@
 #!/usr/bin/env sh
 set -eu
 
+# Grader override adds the /repo mount used by grade-run.sh and calibrate.sh;
+# loading it unconditionally keeps a single container for dev and grading.
+compose() {
+    docker compose -f "$(dirname "$0")/../docker-compose.yml" \
+        -f "$(dirname "$0")/../docker-compose.grader.yml" "$@"
+}
+
 cd "$(dirname "$0")/.."
 
 up() {
-    if docker compose ps --status running --services 2>/dev/null | grep -qx php; then
+    if compose ps --status running --services 2>/dev/null | grep -qx php; then
         return 0
     fi
 
-    docker compose up -d php
+    compose up -d php
 
     i=0
     while [ "$i" -lt 60 ]; do
-        if docker compose exec -T php true >/dev/null 2>&1; then
+        if compose exec -T php true >/dev/null 2>&1; then
             return 0
         fi
         i=$((i + 1))
@@ -25,7 +32,7 @@ up() {
 
 run() {
     up
-    docker compose exec -T php "$@"
+    compose exec -T php "$@"
 }
 
 case "${1:-}" in
@@ -68,10 +75,10 @@ case "${1:-}" in
         ;;
     shell)
         up
-        docker compose exec php sh
+        compose exec php sh
         ;;
     down)
-        docker compose down
+        compose down
         ;;
     *)
         cat <<'EOF'
