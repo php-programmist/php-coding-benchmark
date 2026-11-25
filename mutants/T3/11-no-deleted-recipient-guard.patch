@@ -1,15 +1,15 @@
 diff --git a/app/AGENTS.md b/app/AGENTS.md
-index 981c41c..ce63a6f 100644
+index e9a0024..361d3ba 100644
 --- a/app/AGENTS.md
 +++ b/app/AGENTS.md
-@@ -48,8 +48,6 @@
+@@ -46,8 +46,6 @@
  
- - Сводные уведомления (дайджесты) — только email. Мессенджеры — отдельная задача.
- - Инцидент, открытый и закрытый внутри окна тишины, попадает в сводку как «открылся и закрылся».
--- Письмо об инциденте собирается из данных сообщения; получатель определяется по пользователю в момент обработки сообщения.
--- Письма не отправляются удалённым или заблокированным клиентам.
+ ## Notifications
  
- ## Удаление клиента
+-- The incident email is built from the message data; the recipient is resolved from the user at the moment the message is processed.
+-- Emails are not sent to deleted or blocked clients.
+ 
+ ## Client deletion
  
 diff --git a/app/src/Command/CheckMonitorsCommand.php b/app/src/Command/CheckMonitorsCommand.php
 index e3cd601..60665da 100644
