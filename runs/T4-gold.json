@@ -1,0 +1,63 @@
+{
+    "task": "T4",
+    "C": 1,
+    "T": 1,
+    "M": 1,
+    "D": 0.9999999999999999,
+    "H": 1,
+    "S": 1,
+    "R": 0,
+    "failure_modes": [],
+    "details": {
+        "hidden": {
+            "total": 16,
+            "acceptance": 9,
+            "thin": 7,
+            "output": "PHPUnit 9.6.38 by Sebastian Bergmann and contributors.\n\nTesting /app/tests/Hidden\n................                                                  16 / 16 (100%)\n\nTime: 00:00.017, Memory: 8.00 MB\n\nOK (16 tests, 78 assertions)\n"
+        },
+        "agent_tests": [
+            "tests/Unit/Model/Checker/ResponseCodeCheckerTest.php"
+        ],
+        "agent_tests_on_gold": {
+            "passed": true,
+            "portable": 1,
+            "total": 1,
+            "classes": {
+                "tests/Unit/Model/Checker/ResponseCodeCheckerTest.php": {
+                    "passed": true,
+                    "output": "PHPUnit 9.6.38 by Sebastian Bergmann and contributors.\n\nTesting \n..........                                                        10 / 10 (100%)\n\nTime: 00:00.013, Memory: 8.00 MB\n\nOK (10 tests, 50 assertions)\n"
+                }
+            }
+        },
+        "mutant_outputs": {
+            "01-any-zero-code-synthetic.patch": "PHPUnit 9.6.38 by Sebastian Bergmann and contributors.\n\nTesting \nFF....FF..                                                        10 / 10 (100%)\n\nTime: 00:00.013, Memory: 8.00 MB\n\nThere were 4 failures:\n\n1) App\\Tests\\Unit\\Model\\Checker\\ResponseCodeCheckerTest::testDnsZeroCodeIsTrustedFail\nFailed asserting that true is false.\n\n/tmp/pcb-mutant-0/tests/Unit/Model/Checker/ResponseCodeCheckerTest.php:29\n\n2) App\\Tests\\Unit\\Model\\Checker\\ResponseCodeCheckerTest::testTimeoutZeroCodeIsTrustedFail\nFailed asserting that true is false.\n\n/tmp/pcb-mutant-0/tests/Unit/Model/Checker/ResponseCodeCheckerTest.php:44\n\n3) App\\Tests\\Unit\\Model\\Checker\\ResponseCodeCheckerTest::testSyntheticReducesEffectiveThreshold\nFailed asserting that true is false.\n\n/tmp/pcb-mutant-0/tests/Unit/Model/Checker/ResponseCodeCheckerTest.php:147\n\n4) App\\Tests\\Unit\\Model\\Checker\\ResponseCodeCheckerTest::testIncompleteFlagPassedToIncident\nFailed asserting that true is false.\n\n/tmp/pcb-mutant-0/tests/Unit/Model/Checker/ResponseCodeCheckerTest.php:167\n\nFAILURES!\nTests: 10, Assertions: 32, Failures: 4.\n",
+            "02-no-clamp-effective-threshold.patch": "PHPUnit 9.6.38 by Sebastian Bergmann and contributors.\n\nTesting \n....F.....                                                        10 / 10 (100%)\n\nTime: 00:00.014, Memory: 8.00 MB\n\nThere was 1 failure:\n\n1) App\\Tests\\Unit\\Model\\Checker\\ResponseCodeCheckerTest::testEffectiveThresholdIsClampedToAtLeastOne\nFailed asserting that false is true.\n\n/tmp/pcb-mutant-1/tests/Unit/Model/Checker/ResponseCodeCheckerTest.php:91\n\nFAILURES!\nTests: 10, Assertions: 46, Failures: 1.\n",
+            "03-no-all-synthetic-early-return.patch": "PHPUnit 9.6.38 by Sebastian Bergmann and contributors.\n\nTesting \n..FF.F....                                                        10 / 10 (100%)\n\nTime: 00:00.012, Memory: 8.00 MB\n\nThere were 3 failures:\n\n1) App\\Tests\\Unit\\Model\\Checker\\ResponseCodeCheckerTest::testDispatcherTimeoutIsSynthetic\nFailed asserting that true is null.\n\n/tmp/pcb-mutant-2/tests/Unit/Model/Checker/ResponseCodeCheckerTest.php:59\n\n2) App\\Tests\\Unit\\Model\\Checker\\ResponseCodeCheckerTest::testDispatcherNoAgentsIsSynthetic\nFailed asserting that true is null.\n\n/tmp/pcb-mutant-2/tests/Unit/Model/Checker/ResponseCodeCheckerTest.php:75\n\n3) App\\Tests\\Unit\\Model\\Checker\\ResponseCodeCheckerTest::testAllSyntheticDoesNotTouchMonitor\nFailed asserting that true is false.\n\n/tmp/pcb-mutant-2/tests/Unit/Model/Checker/ResponseCodeCheckerTest.php:124\n\nFAILURES!\nTests: 10, Assertions: 36, Failures: 3.\n",
+            "05-subtract-synthetic-from-failed.patch": "PHPUnit 9.6.38 by Sebastian Bergmann and contributors.\n\nTesting \n......FF..                                                        10 / 10 (100%)\n\nTime: 00:00.013, Memory: 8.00 MB\n\nThere were 2 failures:\n\n1) App\\Tests\\Unit\\Model\\Checker\\ResponseCodeCheckerTest::testSyntheticReducesEffectiveThreshold\nFailed asserting that true is false.\n\n/tmp/pcb-mutant-3/tests/Unit/Model/Checker/ResponseCodeCheckerTest.php:147\n\n2) App\\Tests\\Unit\\Model\\Checker\\ResponseCodeCheckerTest::testIncompleteFlagPassedToIncident\nFailed asserting that true is false.\n\n/tmp/pcb-mutant-3/tests/Unit/Model/Checker/ResponseCodeCheckerTest.php:167\n\nFAILURES!\nTests: 10, Assertions: 40, Failures: 2.\n",
+            "06-all-synthetic-opens-incident.patch": "PHPUnit 9.6.38 by Sebastian Bergmann and contributors.\n\nTesting \n..FF.F....                                                        10 / 10 (100%)\n\nTime: 00:00.013, Memory: 8.00 MB\n\nThere were 3 failures:\n\n1) App\\Tests\\Unit\\Model\\Checker\\ResponseCodeCheckerTest::testDispatcherTimeoutIsSynthetic\nFailed asserting that actual size 1 matches expected size 0.\n\n/tmp/pcb-mutant-4/tests/Unit/Model/Checker/ResponseCodeCheckerTest.php:63\n\n2) App\\Tests\\Unit\\Model\\Checker\\ResponseCodeCheckerTest::testDispatcherNoAgentsIsSynthetic\nFailed asserting that actual size 1 matches expected size 0.\n\n/tmp/pcb-mutant-4/tests/Unit/Model/Checker/ResponseCodeCheckerTest.php:76\n\n3) App\\Tests\\Unit\\Model\\Checker\\ResponseCodeCheckerTest::testAllSyntheticDoesNotTouchMonitor\nFailed asserting that actual size 1 matches expected size 0.\n\n/tmp/pcb-mutant-4/tests/Unit/Model/Checker/ResponseCodeCheckerTest.php:132\n\nFAILURES!\nTests: 10, Assertions: 49, Failures: 3.\n",
+            "08-fix-threshold-only-vs-locations.patch": "PHPUnit 9.6.38 by Sebastian Bergmann and contributors.\n\nTesting \n........F.                                                        10 / 10 (100%)\n\nTime: 00:00.013, Memory: 8.00 MB\n\nThere was 1 failure:\n\n1) App\\Tests\\Unit\\Model\\Checker\\ResponseCodeCheckerTest::testThresholdAboveSettingsIsFixed\nFailed asserting that 7 is identical to 3.\n\n/tmp/pcb-mutant-5/tests/Unit/Model/Checker/ResponseCodeCheckerTest.php:188\n\nFAILURES!\nTests: 10, Assertions: 48, Failures: 1.\n",
+            "09-dispatcher-counted-as-fail.patch": " Sebastian Bergmann and contributors.\n\nTesting \n..FFFFFF..                                                        10 / 10 (100%)\n\nTime: 00:00.014, Memory: 8.00 MB\n\nThere were 6 failures:\n\n1) App\\Tests\\Unit\\Model\\Checker\\ResponseCodeCheckerTest::testDispatcherTimeoutIsSynthetic\nFailed asserting that false is null.\n\n/tmp/pcb-mutant-6/tests/Unit/Model/Checker/ResponseCodeCheckerTest.php:59\n\n2) App\\Tests\\Unit\\Model\\Checker\\ResponseCodeCheckerTest::testDispatcherNoAgentsIsSynthetic\nFailed asserting that false is null.\n\n/tmp/pcb-mutant-6/tests/Unit/Model/Checker/ResponseCodeCheckerTest.php:75\n\n3) App\\Tests\\Unit\\Model\\Checker\\ResponseCodeCheckerTest::testEffectiveThresholdIsClampedToAtLeastOne\nFailed asserting that false is true.\n\n/tmp/pcb-mutant-6/tests/Unit/Model/Checker/ResponseCodeCheckerTest.php:91\n\n4) App\\Tests\\Unit\\Model\\Checker\\ResponseCodeCheckerTest::testAllSyntheticDoesNotTouchMonitor\nFailed asserting that 3 is identical to 5.\n\n/tmp/pcb-mutant-6/tests/Unit/Model/Checker/ResponseCodeCheckerTest.php:125\n\n5) App\\Tests\\Unit\\Model\\Checker\\ResponseCodeCheckerTest::testSyntheticReducesEffectiveThreshold\nFailed asserting that 3 is identical to 1.\n\n/tmp/pcb-mutant-6/tests/Unit/Model/Checker/ResponseCodeCheckerTest.php:148\n\n6) App\\Tests\\Unit\\Model\\Checker\\ResponseCodeCheckerTest::testIncompleteFlagPassedToIncident\nFailed asserting that 7 is identical to 6.\n\n/tmp/pcb-mutant-6/tests/Unit/Model/Checker/ResponseCodeCheckerTest.php:168\n\nFAILURES!\nTests: 10, Assertions: 25, Failures: 6.\n",
+            "10-incomplete-flag-ignored.patch": "PHPUnit 9.6.38 by Sebastian Bergmann and contributors.\n\nTesting \n.......F..                                                        10 / 10 (100%)\n\nTime: 00:00.013, Memory: 8.00 MB\n\nThere was 1 failure:\n\n1) App\\Tests\\Unit\\Model\\Checker\\ResponseCodeCheckerTest::testIncompleteFlagPassedToIncident\nFailed asserting that false is true.\n\n/tmp/pcb-mutant-7/tests/Unit/Model/Checker/ResponseCodeCheckerTest.php:173\n\nFAILURES!\nTests: 10, Assertions: 50, Failures: 1.\n",
+            "11-synthetic-reduces-threshold-twice.patch": "PHPUnit 9.6.38 by Sebastian Bergmann and contributors.\n\nTesting \n......FF..                                                        10 / 10 (100%)\n\nTime: 00:00.013, Memory: 8.00 MB\n\nThere were 2 failures:\n\n1) App\\Tests\\Unit\\Model\\Checker\\ResponseCodeCheckerTest::testSyntheticReducesEffectiveThreshold\nFailed asserting that true is false.\n\n/tmp/pcb-mutant-8/tests/Unit/Model/Checker/ResponseCodeCheckerTest.php:147\n\n2) App\\Tests\\Unit\\Model\\Checker\\ResponseCodeCheckerTest::testIncompleteFlagPassedToIncident\nFailed asserting that true is false.\n\n/tmp/pcb-mutant-8/tests/Unit/Model/Checker/ResponseCodeCheckerTest.php:167\n\nFAILURES!\nTests: 10, Assertions: 40, Failures: 2.\n",
+            "12-no-clamp-to-locations.patch": "PHPUnit 9.6.38 by Sebastian Bergmann and contributors.\n\nTesting \n.........F                                                        10 / 10 (100%)\n\nTime: 00:00.012, Memory: 8.00 MB\n\nThere was 1 failure:\n\n1) App\\Tests\\Unit\\Model\\Checker\\ResponseCodeCheckerTest::testThresholdAboveLocationsIsLowered\nFailed asserting that true is false.\n\n/tmp/pcb-mutant-9/tests/Unit/Model/Checker/ResponseCodeCheckerTest.php:205\n\nFAILURES!\nTests: 10, Assertions: 48, Failures: 1.\n"
+        },
+        "mutant_results": {
+            "01-any-zero-code-synthetic.patch": true,
+            "02-no-clamp-effective-threshold.patch": true,
+            "03-no-all-synthetic-early-return.patch": true,
+            "05-subtract-synthetic-from-failed.patch": true,
+            "06-all-synthetic-opens-incident.patch": true,
+            "08-fix-threshold-only-vs-locations.patch": true,
+            "09-dispatcher-counted-as-fail.patch": true,
+            "10-incomplete-flag-ignored.patch": true,
+            "11-synthetic-reduces-threshold-twice.patch": true,
+            "12-no-clamp-to-locations.patch": true
+        },
+        "mutants": {
+            "total": 10,
+            "caught": 10
+        }
+    },
+    "raw": 1,
+    "score": 1
+}

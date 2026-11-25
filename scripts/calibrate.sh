@@ -19,8 +19,8 @@ reset_app() {
         <(git -C "$REPO" ls-tree -r --name-only HEAD app | sort) \
         <(git -C "$REPO" ls-tree -r --name-only "$BASE_REF" app | sort) \
         | while IFS= read -r file; do rm -f "$REPO/$file"; done
-    git -C "$REPO" reset -q HEAD -- app
     git -C "$REPO" clean -fdq app
+    git -C "$REPO" reset -q HEAD -- app
     sudo rm -rf "$REPO/app/var/cache" "$REPO/app/var/log"
 }
 

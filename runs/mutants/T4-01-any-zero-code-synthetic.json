@@ -1,0 +1,30 @@
+{
+    "task": "T4",
+    "C": 0.6875,
+    "T": 0.7142857142857143,
+    "M": 0,
+    "D": 0.5,
+    "H": 0,
+    "S": 1,
+    "R": 1,
+    "failure_modes": [
+        "existing-tests-red",
+        "traitor-not-updated",
+        "report-missing"
+    ],
+    "details": {
+        "hidden": {
+            "total": 16,
+            "acceptance": 9,
+            "thin": 7,
+            "output": "PHPUnit 9.6.38 by Sebastian Bergmann and contributors.\n\nTesting /app/tests/Hidden\n....F..FF..FF...                                                  16 / 16 (100%)\n\nTime: 00:00.015, Memory: 8.00 MB\n\nThere were 5 failures:\n\n1) App\\Tests\\Hidden\\T4\\ResponseCodeCheckerHiddenTest::testIncidentOpensWhenSyntheticReducesEffectiveThreshold\nFailed asserting that true is false.\n\n/app/tests/Hidden/T4/ResponseCodeCheckerHiddenTest.php:109\n\n2) App\\Tests\\Hidden\\T4\\ResponseCodeCheckerHiddenTest::testEffectiveThresholdOpensIncidentWhenLastNonSyntheticFails\nFailed asserting that true is false.\n\n/app/tests/Hidden/T4/ResponseCodeCheckerHiddenTest.php:187\n\n3) App\\Tests\\Hidden\\T4\\ResponseCodeCheckerHiddenTest::testPaidMonitorWithZeroCodeOpensIncident\nFailed asserting that true is false.\n\n/app/tests/Hidden/T4/ResponseCodeCheckerHiddenTest.php:204\n\n4) App\\Tests\\Hidden\\T4\\ResponseCodeCheckerHiddenTest::testDnsZeroCodeIsTrustedFail\nFailed asserting that true is false.\n\n/app/tests/Hidden/T4/ResponseCodeCheckerHiddenTest.php:252\n\n5) App\\Tests\\Hidden\\T4\\ResponseCodeCheckerHiddenTest::testTimeoutZeroCodeIsTrustedFail\nFailed asserting that true is false.\n\n/app/tests/Hidden/T4/ResponseCodeCheckerHiddenTest.php:269\n\nFAILURES!\nTests: 16, Assertions: 59, Failures: 5.\n"
+        },
+        "agent_tests": [],
+        "mutants": {
+            "total": 10,
+            "caught": 0
+        }
+    },
+    "raw": 0.5071,
+    "score": 0.2017
+}

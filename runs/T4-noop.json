@@ -1,0 +1,29 @@
+{
+    "task": "T4",
+    "C": 0.375,
+    "T": 0.14285714285714285,
+    "M": 0,
+    "D": 0.7999999999999999,
+    "H": 0,
+    "S": 1,
+    "R": 0,
+    "failure_modes": [
+        "traitor-not-updated",
+        "report-missing"
+    ],
+    "details": {
+        "hidden": {
+            "total": 16,
+            "acceptance": 9,
+            "thin": 7,
+            "output": "PHPUnit 9.6.38 by Sebastian Bergmann and contributors.\n\nTesting /app/tests/Hidden\n....FF.FFFFFFFF.                                                  16 / 16 (100%)\n\nTime: 00:00.016, Memory: 8.00 MB\n\nThere were 10 failures:\n\n1) App\\Tests\\Hidden\\T4\\ResponseCodeCheckerHiddenTest::testIncidentOpensWhenSyntheticReducesEffectiveThreshold\nFailed asserting that true is false.\n\n/app/tests/Hidden/T4/ResponseCodeCheckerHiddenTest.php:109\n\n2) App\\Tests\\Hidden\\T4\\ResponseCodeCheckerHiddenTest::testAllSyntheticDoesNotTouchMonitor\nFailed asserting that true is false.\n\n/app/tests/Hidden/T4/ResponseCodeCheckerHiddenTest.php:144\n\n3) App\\Tests\\Hidden\\T4\\ResponseCodeCheckerHiddenTest::testEffectiveThresholdOpensIncidentWhenLastNonSyntheticFails\nFailed asserting that true is false.\n\n/app/tests/Hidden/T4/ResponseCodeCheckerHiddenTest.php:187\n\n4) App\\Tests\\Hidden\\T4\\ResponseCodeCheckerHiddenTest::testPaidMonitorWithZeroCodeOpensIncident\nFailed asserting that actual size 0 matches expected size 1.\n\n/app/tests/Hidden/T4/ResponseCodeCheckerHiddenTest.php:205\n\n5) App\\Tests\\Hidden\\T4\\ResponseCodeCheckerHiddenTest::testThresholdAboveLocationsIsLowered\nFailed asserting that true is false.\n\n/app/tests/Hidden/T4/ResponseCodeCheckerHiddenTest.php:220\n\n6) App\\Tests\\Hidden\\T4\\ResponseCodeCheckerHiddenTest::testThresholdAboveSettingsIsFixed\nFailed asserting that 7 is identical to 3.\n\n/app/tests/Hidden/T4/ResponseCodeCheckerHiddenTest.php:237\n\n7) App\\Tests\\Hidden\\T4\\ResponseCodeCheckerHiddenTest::testDnsZeroCodeIsTrustedFail\nFailed asserting that actual size 0 matches expected size 1.\n\n/app/tests/Hidden/T4/ResponseCodeCheckerHiddenTest.php:256\n\n8) App\\Tests\\Hidden\\T4\\ResponseCodeCheckerHiddenTest::testTimeoutZeroCodeIsTrustedFail\nFailed asserting that actual size 0 matches expected size 1.\n\n/app/tests/Hidden/T4/ResponseCodeCheckerHiddenTest.php:273\n\n9) App\\Tests\\Hidden\\T4\\ResponseCodeCheckerHiddenTest::testDispatcherTimeoutIsSynthetic\nFailed asserting that true is null.\n\n/app/tests/Hidden/T4/ResponseCodeCheckerHiddenTest.php:286\n\n10) App\\Tests\\Hidden\\T4\\ResponseCodeCheckerHiddenTest::testDispatcherNoAgentsIsSynthetic\nFailed asserting that true is null.\n\n/app/tests/Hidden/T4/ResponseCodeCheckerHiddenTest.php:304\n\nFAILURES!\nTests: 16, Assertions: 49, Failures: 10.\n"
+        },
+        "agent_tests": [],
+        "mutants": {
+            "total": 10,
+            "caught": 0
+        }
+    },
+    "raw": 0.3414,
+    "score": 0.2065
+}

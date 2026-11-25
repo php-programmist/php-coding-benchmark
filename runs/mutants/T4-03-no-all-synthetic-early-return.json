@@ -1,0 +1,32 @@
+{
+    "task": "T4",
+    "C": 0.8125,
+    "T": 0.7142857142857143,
+    "M": 0,
+    "D": 0.4,
+    "H": 0,
+    "S": 1,
+    "R": 1,
+    "failure_modes": [
+        "existing-tests-red",
+        "traitor-not-updated",
+        "phpstan-red",
+        "report-missing"
+    ],
+    "details": {
+        "hidden": {
+            "total": 16,
+            "acceptance": 9,
+            "thin": 7,
+            "output": "PHPUnit 9.6.38 by Sebastian Bergmann and contributors.\n\nTesting /app/tests/Hidden\n.....F.......FF.                                                  16 / 16 (100%)\n\nTime: 00:00.016, Memory: 8.00 MB\n\nThere were 3 failures:\n\n1) App\\Tests\\Hidden\\T4\\ResponseCodeCheckerHiddenTest::testAllSyntheticDoesNotTouchMonitor\nFailed asserting that true is false.\n\n/app/tests/Hidden/T4/ResponseCodeCheckerHiddenTest.php:144\n\n2) App\\Tests\\Hidden\\T4\\ResponseCodeCheckerHiddenTest::testDispatcherTimeoutIsSynthetic\nFailed asserting that true is null.\n\n/app/tests/Hidden/T4/ResponseCodeCheckerHiddenTest.php:286\n\n3) App\\Tests\\Hidden\\T4\\ResponseCodeCheckerHiddenTest::testDispatcherNoAgentsIsSynthetic\nFailed asserting that true is null.\n\n/app/tests/Hidden/T4/ResponseCodeCheckerHiddenTest.php:304\n\nFAILURES!\nTests: 16, Assertions: 63, Failures: 3.\n"
+        },
+        "agent_tests": [],
+        "mutants": {
+            "total": 10,
+            "caught": 0
+        },
+        "phpstan_output": "Note: Using configuration file /app/phpstan.neon.\n ------ ----------------------------------------------------------------------- \n  Line   src/Model/Checker/ResponseCodeChecker.php                              \n ------ ----------------------------------------------------------------------- \n  167    Method App\\Model\\Checker\\ResponseCodeChecker::handleAllSynthetic() is  \n         unused.                                                                \n         🪪  method.unused                                                      \n ------ ----------------------------------------------------------------------- \n\n\n [ERROR] Found 1 error                                                          \n\n"
+    },
+    "raw": 0.5421,
+    "score": 0.2548
+}
